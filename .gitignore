@@ -1,0 +1,7 @@
+build/
+tools/
+debug.keystore
+*.apk
+app/assets/*.tzfg
+app/assets/*.onnxgz
+app/assets/*.wasm

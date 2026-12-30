@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>TinyASR 中英文离线转写</title>
+<style>
+*{box-sizing:border-box}body{font-family:sans-serif;margin:0;padding:16px;background:#101418;color:#e8edf2}
+h1{font-size:20px;margin:4px 0 2px}.sub{color:#9fb0c0;font-size:13px;margin-bottom:14px}
+.row{display:flex;gap:10px;margin:12px 0}
+button{flex:1;padding:16px 8px;font-size:17px;border:0;border-radius:14px;background:#2b3644;color:#e8edf2}
+button.on{background:#1f9d63;color:#fff;font-weight:700}
+#rec{background:#c0392b;color:#fff;font-weight:700;font-size:19px}
+#rec.recording{background:#e67e22}
+#status{color:#ffd479;font-size:14px;min-height:20px;margin:8px 0;word-break:break-all}
+textarea{width:100%;height:38vh;font-size:17px;line-height:1.6;padding:12px;border-radius:14px;border:1px solid #33404f;background:#171e26;color:#fff}
+.small{font-size:12px;color:#7d8fa3;margin-top:10px;line-height:1.6}
+</style></head><body>
+<h1>🎙 TinyASR 离线语音转文字</h1>
+<div class="sub">中文 + 英文模型已内置 · 完全离线 · 不花 API 费</div>
+<div class="row">
+  <button id="zh" class="on">中文</button>
+  <button id="en">English</button>
+</div>
+<div class="row"><button id="rec">● 开始录音</button></div>
+<div class="row">
+  <button id="pick">📁 选择音频文件转写</button>
+  <button id="copy">📋 复制结果</button>
+</div>
+<input type="file" id="file" accept="audio/*,video/*" hidden>
+<div id="status">正在加载引擎…</div>
+<textarea id="out" placeholder="转写结果会出现在这里"></textarea>
+<div class="small">用法：选语言 → 开始录音说话 → 再点停止，自动转写。也可以选手机里的录音文件。首次用某语言要加载模型（约几秒）。引擎 TinyASR（Apache 2.0），模型在本机运行，录音不上传。</div>
+<script>
+const $=id=>document.getElementById(id);
+let lang='zh', ex=null, MEM=null, modelPtr=0, modelLang='', vadBuf=null, busy=false;
+const MODELS={zh:{file:'zh.tzfg',code:'zh-Hans'},en:{file:'en-ru-uk.tzfg',code:'en'}};
+function setStatus(s){$('status').textContent=s;}
+function mem(){return new Uint8Array(MEM.buffer);}
+function cstr(p){if(!p)return null;const m=mem();let e=p;while(m[e])e++;return new TextDecoder().decode(m.slice(p,e));}
+function put(b){const p=ex.tinyasr_alloc(b.length);mem().set(b,p);return p;}
+async function gunzip(buf){const b=new Uint8Array(buf,0,2);if(b[0]!==0x1f||b[1]!==0x8b)return buf;
+  return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();}
+async function init(){
+  const wasm=await (await fetch('tinyasr.wasm')).arrayBuffer();
+  ex=new WebAssembly.Instance(new WebAssembly.Module(wasm),{env:{now:()=>performance.now()/1000}}).exports;
+  MEM=ex.memory; setStatus('引擎就绪，选语言后录音或选文件。');
+}
+async function ensureModel(){
+  if(modelPtr&&modelLang===lang)return;
+  setStatus('正在加载'+(lang==='zh'?'中文':'英文')+'模型…');
+  await new Promise(r=>setTimeout(r,30));
+  if(modelPtr){ex.tinyasr_free(modelPtr);modelPtr=0;}
+  if(!vadBuf)vadBuf=new Uint8Array(await gunzip(await (await fetch('silero_vad.onnxgz')).arrayBuffer()));
+  const mb=new Uint8Array(await gunzip(await (await fetch(MODELS[lang].file)).arrayBuffer()));
+  const a=put(mb),v=put(vadBuf),err=ex.tinyasr_alloc(256);
+  modelPtr=ex.tinyasr_load(a,mb.length,v,vadBuf.length,err,256);
+  ex.tinyasr_dealloc(a,mb.length);ex.tinyasr_dealloc(v,vadBuf.length);
+  if(!modelPtr)throw new Error('模型加载失败：'+cstr(err));
+  modelLang=lang;
+}
+async function transcribe(pcm){
+  await ensureModel();
+  const code=MODELS[lang].code;
+  const l=put(new TextEncoder().encode(code+'\0')),e2=ex.tinyasr_alloc(512);mem()[e2]=0;
+  const f=ex.tinyasr_file_new(modelPtr,l,1,e2,512);
+  if(!f)throw new Error('启动转写失败：'+cstr(e2));
+  const words=[];const drain=()=>{for(let r;(r=ex.tinyasr_file_next(f));){words.push(...JSON.parse(cstr(r)));}};
+  const t0=performance.now();
+  for(let off=0;off<pcm.length;off+=80000){
+    const ch=pcm.subarray(off,Math.min(off+80000,pcm.length));
+    const p=ex.tinyasr_alloc(ch.length*4);
+    new Float32Array(MEM.buffer,p,ch.length).set(ch);
+    ex.tinyasr_file_push(f,p,ch.length);ex.tinyasr_dealloc(p,ch.length*4);drain();
+    setStatus('转写中… '+Math.round(Math.min(100,(off+ch.length)/pcm.length*100))+'%');
+    await new Promise(r=>setTimeout(r,0));
+  }
+  ex.tinyasr_file_finish(f);drain();ex.tinyasr_file_free(f);
+  let text='';
+  for(const w of words){const t=w.text??w.w??w.word??'';
+    if(text&&!w.join&&lang==='en')text+=' ';
+    text+=t;}
+  $('out').value=text||'（没听清，换个安静环境再试）';
+  setStatus('完成：'+(pcm.length/16000).toFixed(1)+' 秒音频，转写用时 '+((performance.now()-t0)/1000).toFixed(1)+' 秒。');
+}
+async function to16k(buffer){
+  const off=new OfflineAudioContext(1,Math.max(1,Math.ceil(buffer.duration*16000)),16000);
+  const src=off.createBufferSource();src.buffer=buffer;src.connect(off.destination);src.start();
+  const rendered=await off.startRendering();return rendered.getChannelData(0);
+}
+let recording=false,stream=null,ctx=null,chunks=[],proc=null;
+$('rec').onclick=async()=>{
+  if(busy)return;
+  if(!recording){
+    try{
+      stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      ctx=new AudioContext();chunks=[];
+      const src=ctx.createMediaStreamSource(stream);
+      proc=ctx.createScriptProcessor(4096,1,1);
+      proc.onaudioprocess=e=>chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+      src.connect(proc);proc.connect(ctx.destination);
+      recording=true;$('rec').textContent='■ 停止并转写';$('rec').classList.add('recording');
+      setStatus('录音中…说完点停止。');
+    }catch(e){setStatus('麦克风打不开：'+e.message+'（请允许录音权限）');}
+  }else{
+    recording=false;busy=true;$('rec').textContent='● 开始录音';$('rec').classList.remove('recording');
+    try{
+      proc.disconnect();stream.getTracks().forEach(t=>t.stop());
+      const total=chunks.reduce((s,c)=>s+c.length,0);
+      const buf=ctx.createBuffer(1,total,ctx.sampleRate);const d=buf.getChannelData(0);
+      let o=0;for(const c of chunks){d.set(c,o);o+=c.length;}
+      await ctx.close();
+      if(total<ctx.sampleRate*0.3)throw new Error('录音太短');
+      setStatus('正在转写…');await transcribe(await to16k(buf));
+    }catch(e){setStatus('出错：'+e.message);}
+    busy=false;
+  }
+};
+$('pick').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  const f=e.target.files[0];if(!f||busy)return;busy=true;
+  try{setStatus('正在读取文件…');
+    const tmp=new AudioContext();const dec=await tmp.decodeAudioData(await f.arrayBuffer());tmp.close();
+    await transcribe(await to16k(dec));
+  }catch(err){setStatus('文件转写失败：'+err.message);}
+  busy=false;e.target.value='';
+};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('out').value);setStatus('已复制。');}
+  catch(e){$('out').select();document.execCommand('copy');setStatus('已复制。');}};
+for(const id of ['zh','en']){$(id).onclick=()=>{lang=id;$('zh').classList.toggle('on',id==='zh');$('en').classList.toggle('on',id==='en');
+  setStatus(id==='zh'?'已切换中文。':'Switched to English.');};}
+init().catch(e=>setStatus('引擎加载失败：'+e.message));
+</script></body></html>
