@@ -42,7 +42,7 @@ async function gunzip(buf){const b=new Uint8Array(buf,0,2);if(b[0]!==0x1f||b[1]!
 async function init(){
   const wasm=await (await fetch('tinyasr.wasm')).arrayBuffer();
   ex=new WebAssembly.Instance(new WebAssembly.Module(wasm),{env:{now:()=>performance.now()/1000}}).exports;
-  MEM=ex.memory; setStatus('引擎就绪，选语言后录音或选文件。');
+  MEM=ex.memory; setStatus('引擎就绪 v1.1，选语言后录音或选文件。');
 }
 async function ensureModel(){
   if(modelPtr&&modelLang===lang)return;
@@ -86,9 +86,52 @@ async function to16k(buffer){
   const src=off.createBufferSource();src.buffer=buffer;src.connect(off.destination);src.start();
   const rendered=await off.startRendering();return rendered.getChannelData(0);
 }
-let recording=false,stream=null,ctx=null,chunks=[],proc=null;
+let recording=false,stream=null,ctx=null,chunks=[],proc=null,timer=null;
+function setRecUI(on){
+  recording=on;
+  $('rec').textContent=on?'■ 停止并转写':'● 开始录音';
+  $('rec').classList.toggle('recording',on);
+  if(timer){clearInterval(timer);timer=null;}
+  if(on&&window.Android){
+    timer=setInterval(()=>{try{const[a,b]=Android.status().split(':');
+      setStatus('录音中 '+Number(a).toFixed(1)+' 秒 · 音量 '+b+'（说完点停止）');}catch(e){}},300);
+  }
+}
+window.nativeDenied=()=>setStatus('没给录音权限：设置 → 应用 → TinyASR → 权限 → 麦克风，打开后再点录音。');
+window.nativeStartAgain=()=>{ if(!recording&&!busy) $('rec').click(); };
+async function startNative(){
+  const r=Android.startRecord();
+  if(r==='need_permission'){setStatus('请在弹窗里允许录音权限…');return;}
+  if(r.startsWith('error'))throw new Error(r.slice(6));
+  setRecUI(true);setStatus('录音中…说完点停止。');
+}
+async function stopNative(){
+  setRecUI(false);busy=true;
+  try{
+    const r=Android.stopRecord();
+    if(r.startsWith('error'))throw new Error(r.slice(6));
+    const rate=Number(r.split(':')[2]||16000);
+    setStatus('正在转写…');
+    const buf=await (await fetch('recording.pcm?t='+Date.now())).arrayBuffer();
+    const i16=new Int16Array(buf);
+    const f32=new Float32Array(i16.length);
+    for(let i=0;i<i16.length;i++)f32[i]=i16[i]/32768;
+    let pcm=f32;
+    if(rate!==16000){
+      const ac=new AudioContext();const b=ac.createBuffer(1,f32.length,rate);
+      b.getChannelData(0).set(f32);pcm=await to16k(b);ac.close();
+    }
+    await transcribe(pcm);
+  }catch(e){setStatus('出错：'+e.message);}
+  busy=false;
+}
 $('rec').onclick=async()=>{
   if(busy)return;
+  if(window.Android&&Android.startRecord){
+    if(!recording){try{await startNative();}catch(e){setStatus('麦克风打不开：'+e.message);}}
+    else await stopNative();
+    return;
+  }
   if(!recording){
     try{
       stream=await navigator.mediaDevices.getUserMedia({audio:true});
@@ -97,18 +140,17 @@ $('rec').onclick=async()=>{
       proc=ctx.createScriptProcessor(4096,1,1);
       proc.onaudioprocess=e=>chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
       src.connect(proc);proc.connect(ctx.destination);
-      recording=true;$('rec').textContent='■ 停止并转写';$('rec').classList.add('recording');
-      setStatus('录音中…说完点停止。');
-    }catch(e){setStatus('麦克风打不开：'+e.message+'（请允许录音权限）');}
+      setRecUI(true);setStatus('录音中…说完点停止。');
+    }catch(e){setStatus('麦克风打不开：'+e.message);}
   }else{
-    recording=false;busy=true;$('rec').textContent='● 开始录音';$('rec').classList.remove('recording');
+    setRecUI(false);busy=true;
     try{
       proc.disconnect();stream.getTracks().forEach(t=>t.stop());
       const total=chunks.reduce((s,c)=>s+c.length,0);
       const buf=ctx.createBuffer(1,total,ctx.sampleRate);const d=buf.getChannelData(0);
       let o=0;for(const c of chunks){d.set(c,o);o+=c.length;}
-      await ctx.close();
-      if(total<ctx.sampleRate*0.3)throw new Error('录音太短');
+      const rate=ctx.sampleRate;await ctx.close();
+      if(total<rate*0.3)throw new Error('录音太短');
       setStatus('正在转写…');await transcribe(await to16k(buf));
     }catch(e){setStatus('出错：'+e.message);}
     busy=false;

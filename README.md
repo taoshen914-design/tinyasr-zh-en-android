@@ -38,9 +38,11 @@
 
 ## 📥 下载（离线 · 免费）
 
+**v1.1 修复**：录音改原生 AudioRecord，不再依赖 WebView 麦克风（部分手机开了权限仍报 Could not start audio source）。录音时显示秒数和音量。
+
 Release 里有：**APK**（中英文，约71MB）、**多语言包 zip**（中文/英文/日语/韩语/法语/德语/西语/意语/葡语/俄语/乌克兰语）。
 
-1. 到本仓库 **Releases** 下载 `TinyASR-中英文离线转写.apk`（约 71 MB）
+1. 到本仓库 **Releases** 下载 `TinyASR-zh-en-offline.apk`（v1.1）（约 71 MB）
 2. 点开安装，系统提示未知来源时允许即可（自签名包，正常提示）
 3. 首次打开允许录音权限，选语言就能用；Android 8.0（API 26）以上
 
