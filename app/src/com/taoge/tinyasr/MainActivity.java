@@ -9,6 +9,8 @@ import android.media.AudioRecord;
 import android.media.MediaRecorder;
 import android.net.Uri;
 import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
+import java.util.Locale;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -43,6 +45,8 @@ public class MainActivity extends Activity {
     private volatile long recBytes = 0;
     private volatile int recPeak = 0;
     private volatile String recError = "";
+    private TextToSpeech tts;
+    private volatile boolean ttsReady = false;
 
     public class Bridge {
         @JavascriptInterface
@@ -71,6 +75,20 @@ public class MainActivity extends Activity {
                 return "error:录音太短或没录到声音（" + recBytes + " 字节）" + (recError.isEmpty() ? "" : " " + recError);
             }
             return "ok:" + recBytes + ":" + recSampleRate;
+        }
+
+        @JavascriptInterface
+        public String speak(String text, String lang) {
+            try {
+                if (tts == null) {
+                    tts = new TextToSpeech(MainActivity.this, st -> ttsReady = st == TextToSpeech.SUCCESS);
+                    return "init";
+                }
+                if (!ttsReady) return "init";
+                tts.setLanguage("zh".equals(lang) ? Locale.CHINESE : Locale.US);
+                tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "tinyasr");
+                return "ok";
+            } catch (Exception e) { return "error"; }
         }
 
         @JavascriptInterface
@@ -131,6 +149,7 @@ public class MainActivity extends Activity {
                     int n = audioRecord.read(buf, 0, buf.length);
                     if (n > 0) {
                         out.write(buf, 0, n);
+                        out.flush();
                         recBytes += n;
                         int peak = 0;
                         for (int i = 0; i + 1 < n; i += 2) {
@@ -245,6 +264,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         recording = false;
+        if (tts != null) { try { tts.stop(); tts.shutdown(); } catch (Exception ignored) {} }
         super.onDestroy();
     }
 
