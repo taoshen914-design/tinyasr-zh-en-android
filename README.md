@@ -38,7 +38,7 @@
 
 ## 📥 下载（离线 · 免费）
 
-**v1.1 修复**：录音改原生 AudioRecord，不再依赖 WebView 麦克风（部分手机开了权限仍报 Could not start audio source）。录音时显示秒数和音量。
+**v1.1 修复 + 签名标识 B站Candy涛哥**：录音改原生 AudioRecord，不再依赖 WebView 麦克风（部分手机开了权限仍报 Could not start audio source）。录音时显示秒数和音量。
 
 Release 里有：**APK**（中英文，约71MB）、**多语言包 zip**（中文/英文/日语/韩语/法语/德语/西语/意语/葡语/俄语/乌克兰语）。
 
@@ -68,7 +68,7 @@ bash build.sh                  # 需要本地 Android build-tools + JDK（见脚
 
 - 引擎与模型来自 [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr)（Telegram 开源），Apache 2.0
 - 中文模型：`zh.tzf.gz`；英文模型在 `en-ru-uk.tzf.gz` 包内（同包带俄语/乌克兰语）
-- 本仓库的安卓壳与中文界面为涛哥（taoshen914-design）整理发布，同样 Apache 2.0
+- 本仓库的安卓壳与中文界面为 B站Candy涛哥（taoshen914-design）整理发布，APK 签名标识同为 B站Candy涛哥（v1.1 换签名，旧版需卸载再装），同样 Apache 2.0
 
 ## 🏷 分类
 
