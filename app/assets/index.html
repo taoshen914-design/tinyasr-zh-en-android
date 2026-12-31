@@ -50,7 +50,7 @@ nav button.on{background:rgba(255,255,252,.94);color:#2f3e33;font-weight:800}
 <div class="label" id="dstLabel">译文（English）</div>
 <textarea id="trans" placeholder="Translation appears here…"></textarea>
 </div>
-<div class="small">用法：选方向（⇄ 交换中英）→ 开始录音，边说边出原文+译文 → 点停止定稿。离线翻译为内置短语词典，日常短句可用，长句不如在线翻译。引擎 TinyASR（Apache 2.0），录音不上传。作者/签名：B站Candy涛哥。v1.5</div>
+<div class="small">用法：选方向（⇄ 交换中英）→ 开始录音，边说边出原文+译文 → 点停止定稿。离线翻译为内置短语词典，日常短句可用，长句不如在线翻译。引擎 TinyASR（Apache 2.0），录音不上传。作者/签名：B站Candy涛哥320。v1.6</div>
 <nav>
   <button id="navAsr" class="on">🎙 语音转文字</button>
   <button id="navTrans">🌐 实时双语翻译</button>
@@ -69,7 +69,7 @@ async function gunzip(buf){const b=new Uint8Array(buf,0,2);if(b[0]!==0x1f||b[1]!
 async function init(){
   const wasm=await (await fetch('tinyasr.wasm')).arrayBuffer();
   ex=new WebAssembly.Instance(new WebAssembly.Module(wasm),{env:{now:()=>performance.now()/1000}}).exports;
-  MEM=ex.memory; setStatus('引擎就绪 v1.5，点开始录音，边说边出字。');
+  MEM=ex.memory; setStatus('引擎就绪 v1.6，点开始录音，边说边出字。');
 }
 async function ensureModel(){
   if(modelPtr&&modelLang===src)return;
